@@ -101,3 +101,59 @@ is small (-8%) because 'A' has only 2 off-curve points (few beziers to
 flatten). The 'g' has 27 off-curve points, so halving edges has a large
 effect. Combined H1+H2: Liberation 'g' went from 15.1 µs → 5.0 µs (3x
 improvement). Lato 'g' went from 15.4 µs → 4.7 µs (3.3x improvement).
+
+---
+
+## 2026-04-14: H3 — Active edge table replaces per-sub-row full scan
+
+**Hypothesis:** The post-H2 profile still shows 77% of time in the edge
+crossing loop and 10.4% in per-sub-row crossings sort. Both are caused by
+re-scanning and re-sorting edges from scratch on every sub-row. An active
+edge table (AET) that maintains a sorted list of currently-active edges,
+updating incrementally with insertion sort between sub-rows, would
+eliminate both hotspots: no full edge scan (only check pending activations),
+no full sort (insertion sort on a nearly-sorted list is O(n)).
+
+**Flamegraph hotspot:** Post-H2 profile:
+- Edge crossing loop: 77.0% (650/844 samples)
+- Crossings sort (driftsort → quicksort): 10.4% (88 samples)
+
+**Files changed:** `src/raster/scanline.rs`
+
+**Baseline (post-H2):**
+| Benchmark       | Before  |
+|-----------------|---------|
+| Liberation 'A'  | 2.04 µs |
+| Liberation 'g'  | 5.04 µs |
+| Lato 'A'        | 2.14 µs |
+| Lato 'g'        | 4.69 µs |
+
+**Result:**
+| Benchmark       | Before  | After   | Delta  |
+|-----------------|---------|---------|--------|
+| Liberation 'A'  | 2.04 µs | 1.53 µs | -25%   |
+| Liberation 'g'  | 5.04 µs | 3.05 µs | -39%   |
+| Lato 'A'        | 2.14 µs | 1.60 µs | -25%   |
+| Lato 'g'        | 4.69 µs | 2.82 µs | -40%   |
+
+End-to-end vs FreeType:
+| Benchmark       | tt-hint | FreeType | Ratio  |
+|-----------------|---------|----------|--------|
+| Liberation 'A'  | 3.0 µs  | 1.0 µs  | 2.9x   |
+| Liberation 'g'  | 5.0 µs  | 2.0 µs  | 2.5x   |
+| Lato 'A'        | 7.8 µs  | 6.3 µs  | 1.2x   |
+| Lato 'g'        | 15.2 µs | 13.5 µs | 1.1x   |
+
+**Correctness:** PASS — all 130 tests pass.
+**Decision:** Kept.
+**Notes:** Lato 'g' end-to-end is now within 1.1x of FreeType (15.2 µs vs
+13.5 µs). Combined H1+H2+H3 from original baseline:
+- Liberation 'g' rasterize: 15.1 → 3.1 µs (4.9x faster)
+- Lato 'g' rasterize: 15.4 → 2.8 µs (5.5x faster)
+- Liberation 'A' rasterize: 4.5 → 1.5 µs (3.0x faster)
+
+The AET approach eliminates both the per-sub-row edge scan and the sort.
+New edges are inserted in X-sorted order (binary search position). Between
+sub-rows, X intersections update incrementally and insertion sort maintains
+order in O(swaps) where swaps are rare (edges barely move in X across a
+1/8 pixel Y step).
