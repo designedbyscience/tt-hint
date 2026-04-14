@@ -22,3 +22,8 @@ serde_json = { version = "1", optional = true }
 # Oracle harness shells out to tools/ft-render/ft-render; no FFI required.
 # ttf-parser is used in smoke-test glyph-index resolution and is already a
 # runtime dependency.
+criterion = { version = "0.5", features = ["html_reports"] }
+
+[[bench]]
+name = "hinting"
+harness = false

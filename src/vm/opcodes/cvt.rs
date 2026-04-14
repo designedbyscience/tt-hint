@@ -20,7 +20,7 @@ pub(crate) fn rcvt(vm: &mut Vm, offset: usize) -> Result<(), VmError> {
         });
     }
     let value = vm.cvt.read(index as usize, offset)?;
-    vm.trace.push(TraceEvent::CvtRead(CvtRead {
+    vm.trace_push(TraceEvent::CvtRead(CvtRead {
         index: index as u32,
         value,
     }));
@@ -60,7 +60,7 @@ fn write_cvt(vm: &mut Vm, index: i32, value: F26Dot6, offset: usize) -> Result<(
         });
     }
     let old_value = vm.cvt.write(index as usize, value, offset)?;
-    vm.trace.push(TraceEvent::CvtWrite(CvtWrite {
+    vm.trace_push(TraceEvent::CvtWrite(CvtWrite {
         index: index as u32,
         old_value,
         new_value: value,

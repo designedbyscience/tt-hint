@@ -80,7 +80,7 @@ pub(crate) fn deltap(vm: &mut Vm, opcode: u8, offset: usize) -> Result<(), VmErr
             continue;
         };
         if old_snap.current_x != new_snap.current_x {
-            vm.trace.push(TraceEvent::PointMove(PointMove {
+            vm.trace_push(TraceEvent::PointMove(PointMove {
                 zone: tz,
                 point_index: pt_idx as u32,
                 axis: Axis::X,
@@ -90,7 +90,7 @@ pub(crate) fn deltap(vm: &mut Vm, opcode: u8, offset: usize) -> Result<(), VmErr
             }));
         }
         if old_snap.current_y != new_snap.current_y {
-            vm.trace.push(TraceEvent::PointMove(PointMove {
+            vm.trace_push(TraceEvent::PointMove(PointMove {
                 zone: tz,
                 point_index: pt_idx as u32,
                 axis: Axis::Y,
@@ -134,7 +134,7 @@ pub(crate) fn deltac(vm: &mut Vm, opcode: u8, offset: usize) -> Result<(), VmErr
         let old_value = vm.cvt.read(cvt_idx, offset)?;
         let new_value = old_value + step;
         vm.cvt.write(cvt_idx, new_value, offset)?;
-        vm.trace.push(TraceEvent::CvtWrite(CvtWrite {
+        vm.trace_push(TraceEvent::CvtWrite(CvtWrite {
             index: cvt_idx as u32,
             old_value,
             new_value,
