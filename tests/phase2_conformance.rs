@@ -257,6 +257,65 @@ fn getinfo_version_and_subpixel() {
 }
 
 // ---------------------------------------------------------------------------
+// Regression: GETINFO v40 behavior details
+// ---------------------------------------------------------------------------
+
+#[test]
+fn getinfo_grayscale_false_when_backward_compat_active() {
+    let mut vm = new_vm();
+    // Default instruct_control = 0 → backward compat active → grayscale=FALSE
+    vm.graphics_state.instruct_control = 0;
+    // Selector bit 5 (value 32) queries grayscale
+    run(&mut vm, vec![0xB0, 32, 0x88]).unwrap();
+    let result = vm.stack.as_slice()[0];
+    assert_eq!(
+        result & (1 << 12),
+        0,
+        "grayscale bit 12 should NOT be set in v40 backward compat mode"
+    );
+}
+
+#[test]
+fn getinfo_grayscale_true_when_compat_off() {
+    let mut vm = new_vm();
+    // Set instruct_control bit 2 → backward compat off → grayscale=TRUE
+    vm.graphics_state.instruct_control = 0x04;
+    run(&mut vm, vec![0xB0, 32, 0x88]).unwrap();
+    let result = vm.stack.as_slice()[0];
+    assert_ne!(
+        result & (1 << 12),
+        0,
+        "grayscale bit 12 SHOULD be set when backward compat is off"
+    );
+}
+
+#[test]
+fn getinfo_subpixel_positioned_and_smoothing() {
+    let mut vm = new_vm();
+    // Selector bits 10 (1024) and 11 (2048) = 3072
+    // Need PUSHW since 3072 > 255
+    run(
+        &mut vm,
+        vec![
+            0xB8, 0x0C, 0x00, // PUSHW[0] 3072 (0x0C00)
+            0x88,             // GETINFO
+        ],
+    )
+    .unwrap();
+    let result = vm.stack.as_slice()[0];
+    assert_ne!(
+        result & (1 << 17),
+        0,
+        "subpixel positioned bit 17 should be set in v40"
+    );
+    assert_ne!(
+        result & (1 << 18),
+        0,
+        "symmetrical smoothing bit 18 should be set in v40"
+    );
+}
+
+// ---------------------------------------------------------------------------
 // Real-font PREP with Phase 2 opcodes
 // ---------------------------------------------------------------------------
 

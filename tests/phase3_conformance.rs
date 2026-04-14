@@ -2,6 +2,7 @@
 //! outlines and bytecode.
 
 use tt_hint::f26dot6::F26Dot6;
+use tt_hint::vm::graphics_state::ZonePointer;
 use tt_hint::vm::{Bytecodes, GlyphZone, Program, Vm, VmConfig, VmError, ZonePoint};
 
 fn new_vm() -> Vm {
@@ -300,4 +301,293 @@ fn liberation_prep_with_phase3_opcodes() {
             eprintln!("Liberation PREP returned: {:?}", other);
         }
     }
+}
+
+// ===========================================================================
+// Regression tests — each targets a specific bug that was found and fixed
+// during FreeType parity work.
+// ===========================================================================
+
+// ---------------------------------------------------------------------------
+// Bug 1: Twilight zone original coordinates
+// MIAP/MIRP/MSIRP must set original coords for twilight points.
+// MDAP must NOT set them.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn miap_twilight_sets_original_coords() {
+    let mut vm = new_vm();
+    // Set zp0 to twilight (zone 0), then SVTCA[y], MIAP[round] pt=0, cvt=1
+    // CVT[1] = 5px = 320 raw.
+    // MIAP should set twilight point 0's original_y to the CVT distance (320),
+    // and current_y to the rounded value (also 320 since 5px is on-grid).
+    run_glyph(
+        &mut vm,
+        vec![
+            0x13, // SZP0 — but we need to push 0 first
+        ],
+    )
+    .ok(); // ignore, we'll do it properly below
+
+    let mut vm = new_vm();
+    let code = vec![
+        0xB0, 0,   // PUSHB[0] 0
+        0x13,      // SZP0(0) — set zp0 = twilight
+        0x00,      // SVTCA[y]
+        0xB1, 0, 1, // PUSHB[1] pt_idx=0 (below), cvt_idx=1 (top)
+        0x3F,      // MIAP[round]
+    ];
+    run_glyph(&mut vm, code).unwrap();
+
+    let tz0 = &vm.twilight.points()[0];
+    // Original should be set to CVT distance decomposed along Y freedom vector
+    assert_eq!(
+        tz0.original_y,
+        F26Dot6::from_pixels(5),
+        "MIAP should set twilight original_y to CVT distance"
+    );
+    assert_eq!(
+        tz0.original_x,
+        F26Dot6::ZERO,
+        "MIAP with Y freedom vector should leave original_x at 0"
+    );
+    // Current should be rounded (5px is already on-grid with RTG)
+    assert_eq!(tz0.current_y, F26Dot6::from_pixels(5));
+}
+
+#[test]
+fn mdap_twilight_does_not_overwrite_originals() {
+    // Set up a twilight point with known original coords via MIAP,
+    // then move it with AlignRp (changing current but not original),
+    // then call MDAP — originals should be preserved.
+    let mut vm = new_vm();
+    let code = vec![
+        0xB0, 0,    // PUSHB 0
+        0x13,       // SZP0(0) — twilight
+        0x00,       // SVTCA[y]
+        // MIAP[round] pt=0, cvt=1 (5px) — sets original_y=320
+        0xB1, 0, 1, // pt_idx=0 (below), cvt_idx=1 (top)
+        0x3F,       // MIAP[round]
+        // Now MDAP[no-round] on same point — should NOT change original
+        0xB0, 0,    // PUSHB 0
+        0x2E,       // MDAP[0] (no round)
+    ];
+    run_glyph(&mut vm, code).unwrap();
+
+    let tz0 = &vm.twilight.points()[0];
+    assert_eq!(
+        tz0.original_y,
+        F26Dot6::from_pixels(5),
+        "MDAP must NOT overwrite twilight original_y (was set by MIAP)"
+    );
+}
+
+#[test]
+fn mirp_twilight_sets_original_relative_to_rp0() {
+    let mut vm = new_vm();
+    let code = vec![
+        0xB0, 0,     // PUSHB 0
+        0x13,        // SZP0(0) — twilight
+        0xB0, 0,     // PUSHB 0
+        0x14,        // SZP1(0) — twilight
+        0x00,        // SVTCA[y]
+        // MIAP[round] pt=0, cvt=1 (5px) — baseline ref at y=5
+        0xB1, 0, 1,  // pt_idx=0 (below), cvt_idx=1 (top)
+        0x3F,        // MIAP[round] — rp0=0 after this
+        // MIRP pt=1, cvt=2 (10px) — should set tw[1].orig = tw[0].orig + 10px
+        0xB1, 1, 2,  // pt_idx=1 (below), cvt_idx=2 (top)
+        0xE0,        // MIRP[00000]
+    ];
+    run_glyph(&mut vm, code).unwrap();
+
+    let tz0 = &vm.twilight.points()[0];
+    let tz1 = &vm.twilight.points()[1];
+    assert_eq!(tz0.original_y, F26Dot6::from_pixels(5));
+    assert_eq!(
+        tz1.original_y,
+        F26Dot6::from_pixels(15), // rp0.orig(5) + cvt(10) = 15
+        "MIRP should set twilight original_y = rp0.original_y + cvt_dist"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Bug 2: MD instruction sign
+// MD should compute proj(zp0[p1]) - proj(zp1[p2]) where p2 is popped
+// first (top) and p1 second (below).
+// ---------------------------------------------------------------------------
+
+#[test]
+fn md_current_correct_sign() {
+    let mut vm = new_vm();
+    setup_glyph(
+        &mut vm,
+        vec![pt(0, 2), pt(0, 7)],
+        vec![1],
+    );
+    // SVTCA[y], then MD[curr] with p1=0 (below), p2=1 (top)
+    // Result should be proj(zp0[0]) - proj(zp1[1]) = 2 - 7 = -5px
+    run_glyph(
+        &mut vm,
+        vec![
+            0x00,        // SVTCA[y]
+            0xB1, 0, 1,  // PUSHB[1] 0 (p1, below), 1 (p2, top)
+            0x49,        // MD[curr]
+        ],
+    )
+    .unwrap();
+
+    let result = vm.stack.as_slice()[0];
+    assert_eq!(
+        result,
+        F26Dot6::from_pixels(-5).raw(),
+        "MD[curr] should return proj(zp0[p1]) - proj(zp1[p2]) = 2 - 7 = -5px"
+    );
+}
+
+#[test]
+fn md_original_correct_sign() {
+    let mut vm = new_vm();
+    setup_glyph(
+        &mut vm,
+        vec![pt(0, 3), pt(0, 8)],
+        vec![1],
+    );
+    // MD[orig] with p1=0, p2=1
+    // Result should be proj_orig(zp0[0]) - proj_orig(zp1[1]) = 3 - 8 = -5px
+    run_glyph(
+        &mut vm,
+        vec![
+            0x00,        // SVTCA[y]
+            0xB1, 0, 1,  // PUSHB[1] 0, 1
+            0x4A,        // MD[orig]
+        ],
+    )
+    .unwrap();
+
+    let result = vm.stack.as_slice()[0];
+    assert_eq!(
+        result,
+        F26Dot6::from_pixels(-5).raw(),
+        "MD[orig] should return proj_orig(zp0[p1]) - proj_orig(zp1[p2])"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Bug 6: Backward compatibility — X blocked, Y allowed
+// ---------------------------------------------------------------------------
+
+#[test]
+fn backward_compat_blocks_x_allows_y() {
+    let mut vm = new_vm();
+    // Enable backward compat by clearing instruct_control bit 2
+    vm.graphics_state.instruct_control = 0;
+    // Set backward_compat_state to active (0x4 = enabled, no IUP yet)
+    vm.backward_compat_state = 0x4;
+    // Snapshot so reset_for_glyph uses this state
+    vm.gs_after_prep = Some(vm.graphics_state.clone());
+
+    // Set up a glyph point at (3.5, 7.5) — off-grid so rounding moves it
+    let p = ZonePoint {
+        original_x: F26Dot6::from_raw(224), // 3.5px
+        original_y: F26Dot6::from_raw(480), // 7.5px
+        current_x: F26Dot6::from_raw(224),
+        current_y: F26Dot6::from_raw(480),
+        on_curve: true,
+        ..Default::default()
+    };
+    setup_glyph(&mut vm, vec![p], vec![0]);
+
+    // SVTCA[y], MDAP[round] pt 0 — Y move should succeed
+    run_glyph(
+        &mut vm,
+        vec![
+            0x00,       // SVTCA[y]
+            0xB0, 0,    // PUSHB 0
+            0x2F,       // MDAP[round]
+        ],
+    )
+    .unwrap();
+
+    let p = &vm.glyph_zone.points[0];
+    // Y should be rounded (7.5 → 8.0) because backward compat allows Y
+    assert_eq!(
+        p.current_y,
+        F26Dot6::from_pixels(8),
+        "Y move should proceed when backward_compat_state=0x4"
+    );
+    assert!(p.touched_y, "Y touch flag should be set");
+}
+
+#[test]
+fn backward_compat_x_move_blocked() {
+    let mut vm = new_vm();
+    vm.graphics_state.instruct_control = 0;
+    vm.backward_compat_state = 0x4;
+    vm.gs_after_prep = Some(vm.graphics_state.clone());
+
+    let p = ZonePoint {
+        original_x: F26Dot6::from_raw(224), // 3.5px
+        original_y: F26Dot6::from_raw(480), // 7.5px
+        current_x: F26Dot6::from_raw(224),
+        current_y: F26Dot6::from_raw(480),
+        on_curve: true,
+        ..Default::default()
+    };
+    setup_glyph(&mut vm, vec![p], vec![0]);
+
+    // SVTCA[x], MDAP[round] pt 0 — X move should be blocked
+    run_glyph(
+        &mut vm,
+        vec![
+            0x01,       // SVTCA[x]
+            0xB0, 0,    // PUSHB 0
+            0x2F,       // MDAP[round]
+        ],
+    )
+    .unwrap();
+
+    let p = &vm.glyph_zone.points[0];
+    // X should NOT be rounded — move blocked by backward compat
+    assert_eq!(
+        p.current_x,
+        F26Dot6::from_raw(224),
+        "X move should be blocked when backward_compat_state=0x4"
+    );
+    // But touch flag IS set regardless
+    assert!(p.touched_x, "X touch flag should be set even when move is blocked");
+}
+
+#[test]
+fn iup_updates_backward_compat_state() {
+    let mut vm = new_vm();
+    vm.graphics_state.instruct_control = 0;
+    vm.backward_compat_state = 0x4;
+    vm.gs_after_prep = Some(vm.graphics_state.clone());
+
+    // Need at least one contour for IUP to not be a no-op
+    let points = vec![pt(0, 0), pt(5, 5), pt(10, 0)];
+    // Mark all points as touched so IUP has nothing to interpolate
+    setup_glyph(&mut vm, points, vec![2]);
+    for p in vm.glyph_zone.points.iter_mut() {
+        p.touched_x = true;
+        p.touched_y = true;
+    }
+
+    // IUP[y] = 0x30 — should set bit 0
+    run_glyph(&mut vm, vec![0x30]).unwrap();
+    assert_eq!(
+        vm.backward_compat_state & 0x3,
+        0x1,
+        "IUP[y] should set bit 0 in backward_compat_state"
+    );
+
+    // IUP[x] = 0x31 — should set bit 1
+    run_glyph(&mut vm, vec![0x31]).unwrap();
+    assert_eq!(
+        vm.backward_compat_state & 0x3,
+        0x3,
+        "IUP[x] should set bit 1, giving 0x3 (both IUPs done)"
+    );
+    // Full state should be 0x7
+    assert_eq!(vm.backward_compat_state, 0x7);
 }

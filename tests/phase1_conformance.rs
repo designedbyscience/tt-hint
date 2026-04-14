@@ -413,3 +413,86 @@ fn trace_captures_every_opcode() {
     assert_eq!(opcode_events[1].stack_before, vec![5]);
     assert_eq!(opcode_events[1].stack_after, vec![5, 5]);
 }
+
+// ===========================================================================
+// Regression: GS snapshot after PREP
+// ===========================================================================
+
+#[test]
+fn gs_snapshot_preserves_specific_fields_not_vectors() {
+    use tt_hint::vm::graphics_state::{UnitVector, ZonePointer};
+
+    let mut v = Vm::new(VmConfig {
+        max_stack_depth: 16,
+        max_storage: 4,
+        max_twilight_points: 4,
+        max_function_defs: 4,
+        cvt: vec![tt_hint::F26Dot6::from_pixels(5)],
+        max_call_depth: 16,
+    });
+    v.ppem = 24;
+    v.point_size = 24;
+
+    // Set non-default values for fields that SHOULD be preserved
+    v.graphics_state.minimum_distance = tt_hint::F26Dot6::from_raw(99);
+    v.graphics_state.control_value_cut_in = tt_hint::F26Dot6::from_raw(42);
+    v.graphics_state.delta_base = 15;
+    v.graphics_state.delta_shift = 2;
+    v.graphics_state.auto_flip = false;
+
+    // Set non-default vectors that should NOT be preserved
+    v.graphics_state.projection_vector = UnitVector::Y;
+    v.graphics_state.freedom_vector = UnitVector::Y;
+
+    // Snapshot and reset
+    v.snapshot_gs_after_prep();
+    v.reset_for_glyph();
+
+    // Vectors should revert to defaults (X axis), NOT be preserved from PREP
+    assert_eq!(
+        v.graphics_state.projection_vector,
+        UnitVector::X,
+        "projection_vector must revert to X after reset_for_glyph"
+    );
+    assert_eq!(
+        v.graphics_state.freedom_vector,
+        UnitVector::X,
+        "freedom_vector must revert to X after reset_for_glyph"
+    );
+
+    // These fields SHOULD be preserved from the PREP snapshot
+    assert_eq!(v.graphics_state.minimum_distance, tt_hint::F26Dot6::from_raw(99));
+    assert_eq!(v.graphics_state.control_value_cut_in, tt_hint::F26Dot6::from_raw(42));
+    assert_eq!(v.graphics_state.delta_base, 15);
+    assert_eq!(v.graphics_state.delta_shift, 2);
+    assert_eq!(v.graphics_state.auto_flip, false);
+
+    // Per-glyph resets should be applied regardless
+    assert_eq!(v.graphics_state.rp0, 0);
+    assert_eq!(v.graphics_state.rp1, 0);
+    assert_eq!(v.graphics_state.rp2, 0);
+    assert_eq!(v.graphics_state.loop_counter, 1);
+    assert_eq!(v.graphics_state.zp0, ZonePointer::Glyph);
+}
+
+#[test]
+fn gs_snapshot_backward_compat_from_instctrl() {
+    let mut v = Vm::new(VmConfig {
+        max_stack_depth: 16,
+        max_storage: 4,
+        max_twilight_points: 0,
+        max_function_defs: 4,
+        cvt: vec![],
+        max_call_depth: 16,
+    });
+
+    // Case 1: instruct_control bit 2 NOT set → backward compat enabled (0x4)
+    v.graphics_state.instruct_control = 0;
+    v.snapshot_gs_after_prep();
+    assert_eq!(v.backward_compat_state, 0x4, "(ic & 4) ^ 4 = 4 → compat enabled");
+
+    // Case 2: instruct_control bit 2 set → backward compat disabled (0x0)
+    v.graphics_state.instruct_control = 0x04;
+    v.snapshot_gs_after_prep();
+    assert_eq!(v.backward_compat_state, 0x0, "(ic & 4) ^ 4 = 0 → compat disabled");
+}
