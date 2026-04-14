@@ -225,17 +225,20 @@ fn step(vm: &mut Vm, bytecodes: &Bytecodes, frame: &mut Frame<'_>) -> Result<(),
     let op = frame.bytecode[opcode_offset];
     frame.pc += 1;
 
-    let stack_before = vm.trace_stack_snapshot();
-    dispatch(vm, bytecodes, frame, op, opcode_offset)?;
-    let stack_after = vm.trace_stack_snapshot();
-
-    vm.trace
-        .push(TraceEvent::OpcodeExecute(OpcodeExecute {
-            offset: opcode_offset as u32,
-            opcode: op,
-            stack_before,
-            stack_after,
-        }));
+    if vm.trace_enabled {
+        let stack_before = vm.trace_stack_snapshot();
+        dispatch(vm, bytecodes, frame, op, opcode_offset)?;
+        let stack_after = vm.trace_stack_snapshot();
+        vm.trace
+            .push(TraceEvent::OpcodeExecute(OpcodeExecute {
+                offset: opcode_offset as u32,
+                opcode: op,
+                stack_before,
+                stack_after,
+            }));
+    } else {
+        dispatch(vm, bytecodes, frame, op, opcode_offset)?;
+    }
     Ok(())
 }
 

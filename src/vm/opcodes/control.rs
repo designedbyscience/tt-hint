@@ -16,7 +16,7 @@ use crate::vm::Vm;
 /// branch. If zero, skip forward to the matching ELSE or EIF.
 pub(crate) fn op_if(vm: &mut Vm, frame: &mut Frame<'_>, offset: usize) -> Result<(), VmError> {
     let cond = vm.stack.pop(offset)?;
-    vm.trace.push(TraceEvent::IfDecision(IfDecision {
+    vm.trace_push(TraceEvent::IfDecision(IfDecision {
         offset: offset as u32,
         condition: cond,
         branch: cond != 0,

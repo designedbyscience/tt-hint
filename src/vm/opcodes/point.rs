@@ -36,7 +36,7 @@ fn emit_point_move(
 ) {
     let tz = trace_zone(zp);
     if old.current_x != new.current_x {
-        vm.trace.push(TraceEvent::PointMove(PointMove {
+        vm.trace_push(TraceEvent::PointMove(PointMove {
             zone: tz,
             point_index,
             axis: Axis::X,
@@ -46,7 +46,7 @@ fn emit_point_move(
         }));
     }
     if old.current_y != new.current_y {
-        vm.trace.push(TraceEvent::PointMove(PointMove {
+        vm.trace_push(TraceEvent::PointMove(PointMove {
             zone: tz,
             point_index,
             axis: Axis::Y,

@@ -2,8 +2,9 @@
 Cargo.lock
 .DS_Store
 
-# Compiled FreeType oracle binary
+# Compiled FreeType oracle/benchmark binaries
 tools/ft-render/ft-render
+tools/ft-render/ft-bench
 tools/ft-render/*.o
 
 # Font binaries — see tests/corpus/README.md for setup

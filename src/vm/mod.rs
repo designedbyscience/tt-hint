@@ -73,6 +73,7 @@ impl Default for VmConfig {
 /// twilight zone, function table, and the trace log. Bytecode lives
 /// outside the `Vm` in a [`Bytecodes`] container so the interpreter can
 /// hold an immutable bytecode borrow while mutating `Vm` fields freely.
+#[derive(Clone)]
 pub struct Vm {
     pub stack: Stack,
     pub storage: Storage,
@@ -81,6 +82,10 @@ pub struct Vm {
     pub twilight: Twilight,
     pub functions: FunctionTable,
     pub trace: TraceLog,
+    /// When true, opcode-level trace events (stack snapshots, point moves,
+    /// CVT reads/writes) are recorded. Set to false for production/benchmark
+    /// use — the per-opcode stack clones are the dominant overhead.
+    pub trace_enabled: bool,
     /// Current ppem (pixels per em) for MPPEM and CVT scaling. Phase 1
     /// sets this at construction and never changes it.
     pub ppem: u16,
@@ -115,6 +120,7 @@ impl Vm {
             twilight: Twilight::new(config.max_twilight_points),
             functions: FunctionTable::new(),
             trace: TraceLog::new(),
+            trace_enabled: true,
             ppem: 0,
             point_size: 0,
             max_call_depth: config.max_call_depth,
@@ -207,6 +213,15 @@ impl Vm {
         }
     }
 
+    /// Push a trace event, if tracing is enabled. No-op when `trace_enabled`
+    /// is false, avoiding allocation overhead in production/benchmark use.
+    #[inline]
+    pub fn trace_push(&mut self, event: crate::trace::TraceEvent) {
+        if self.trace_enabled {
+            self.trace.push(event);
+        }
+    }
+
     /// Access a point from the specified zone (immutable).
     pub fn zone_point(&self, zp: ZonePointer, index: usize) -> Option<&ZonePoint> {
         match zp {
@@ -246,7 +261,7 @@ impl Vm {
             return Ok(());
         }
         // Emit ProgramStart trace event.
-        self.trace.push(crate::trace::TraceEvent::ProgramStart(
+        self.trace_push(crate::trace::TraceEvent::ProgramStart(
             crate::trace::ProgramStart { program },
         ));
         // FreeType: "the CVT program always runs without [backward compatibility]"
