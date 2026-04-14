@@ -143,8 +143,11 @@ fn flatten_conic(
     let mid_y = (p0.1 + p2.1) * 0.5;
     let dx = ctrl.0 - mid_x;
     let dy = ctrl.1 - mid_y;
-    // Tolerance: 1/16 pixel (sub-pixel for 4x4 supersampling).
-    if dx * dx + dy * dy < (1.0 / 16.0) * (1.0 / 16.0) {
+    // Tolerance: 1/4 pixel. The scanline rasterizer uses 8 vertical
+    // sub-rows (1/8 pixel spacing), so flattening error under ~1/8 pixel
+    // is invisible. 1/4 pixel gives a comfortable margin while cutting
+    // edge counts roughly in half vs the old 1/16 pixel tolerance.
+    if dx * dx + dy * dy < (1.0 / 4.0) * (1.0 / 4.0) {
         emit_line(p0, p2, edges);
         return;
     }
