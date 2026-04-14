@@ -528,3 +528,196 @@ When spec and FreeType disagree, FreeType wins. Document it in divergence-log.md
 
 6. **Regression test on every fix.** After any Phase 5/6 fix, re-run the
    full corpus up to the current tier before declaring the fix complete.
+
+
+---
+
+## Rasterizer Performance
+
+This section governs all performance optimization work on the rasterizer.
+The hinting VM is out of scope — it is already competitive with FreeType.
+Do not touch VM code during performance work.
+
+---
+
+### Current Baseline
+
+Criterion benchmarks live in `benches/hinting.rs`. The relevant benchmark
+group for this work is `rasterize` — scanline rasterization only, operating
+on pre-hinted points. The `end_to_end` and `freetype_comparison` groups are
+used for final validation only.
+
+Established baseline (do not regress below these rasterize numbers):
+
+| Glyph           | Our rasterize | FreeType total | Notes                    |
+|-----------------|---------------|----------------|--------------------------|
+| Liberation 'A'  | 4.5 µs        | 1.0 µs (total) | Simple glyph, 2 contours |
+| Liberation 'g'  | 15.1 µs       | 1.9 µs (total) | Complex, inner contour   |
+| Lato 'A'        | 5.0 µs        | 6.3 µs (total) | Already competitive      |
+| Lato 'g'        | 15.4 µs       | 14.0 µs (total)| Already competitive      |
+
+Key observation: rasterization cost scales sharply with contour complexity
+('g' is ~3x slower than 'A' despite identical contour counts in the VM).
+This pattern points to the scanline fill inner loop or bezier subdivision,
+not fixed setup cost.
+
+The FreeType comparison tool is `tools/ft-render/ft-bench.c` — a C program
+using `mach_absolute_time` for tight-loop timing without process-spawn
+overhead. Use `freetype_comparison` benchmark group for final before/after
+comparison only, not for iteration.
+
+---
+
+### Correctness Invariant
+
+**This is non-negotiable and must be checked before recording any timing.**
+
+Before considering any optimization attempt complete:
+
+```bash
+cargo test --test integration  # full FreeType oracle diff suite
+```
+
+If this fails, the change must be reverted immediately. Do not attempt to
+fix a correctness regression and a performance change simultaneously. Revert,
+understand the regression, then re-approach.
+
+Pixel error threshold: same as Phase 5 — no increase in mean pixel error
+vs FreeType oracle across the tier1+tier2 corpus.
+
+---
+
+### Profiling First
+
+No optimization work begins without a flamegraph showing where time is spent.
+
+```bash
+# Install if needed
+cargo install flamegraph
+
+# Profile the rasterize benchmark group specifically
+cargo flamegraph --bench hinting -- --bench "rasterize"
+# Output: flamegraph.svg in project root
+```
+
+The flamegraph must be examined and a written hypothesis formed before any
+code is changed. The hypothesis goes in `docs/perf-log.md` (see format below)
+before the change is made.
+
+---
+
+### Optimization Process
+
+Strict order — do not skip steps:
+
+1. **Profile** — generate flamegraph, identify the hottest call site
+2. **Hypothesize** — write one sentence explaining why that site is slow
+3. **Log** — create a perf-log.md entry with hypothesis and baseline timing
+4. **Change** — make one targeted change to the rasterizer
+5. **Correctness gate** — run integration tests, must pass before timing
+6. **Benchmark** — run `cargo bench --bench hinting rasterize` (3+ runs)
+7. **Record** — update perf-log.md entry with result
+8. **Decide** — keep if improvement is consistent across 3 runs; revert if not
+9. **Repeat** — profile again before next change
+
+**One change at a time.** Do not batch multiple hypotheses into one diff.
+If a change has no measurable effect, revert it — do not leave dead weight.
+
+---
+
+### Scope Constraint
+
+Only the following files may be modified during performance work:
+
+- `src/raster/scanline.rs` — primary target
+- `src/raster/outline.rs` — bezier flattening, only if flamegraph points here
+- `src/raster/mod.rs` — if data structure layout changes are needed
+
+**Do not touch:**
+- Anything under `src/vm/`
+- `src/trace/`
+- `benches/hinting.rs` — benchmark structure is fixed; only add new
+  measurement cases, never change existing ones (that would invalidate
+  baseline comparison)
+
+---
+
+### Known Hypotheses to Investigate
+
+These are ordered by likelihood given the benchmark data. Work through them
+in order — do not skip ahead based on intuition.
+
+**H1: Scanline span inner loop has allocation overhead**
+The 'A' vs 'g' scaling pattern suggests work proportional to active edges
+per scanline. If the span buffer or edge list is heap-allocated per glyph
+or per scanline, replacing with stack allocation or a pre-allocated pool
+would eliminate allocator pressure in the hot loop. Profile will confirm
+or deny. Check: does rasterize time scale with glyph bounding box area or
+with number of contours?
+
+**H2: Bezier subdivision produces too many line segments**
+Adaptive subdivision that's too aggressive (tolerance too tight) generates
+excess segments, inflating edge list size. The fix is tuning the flatness
+threshold — the correctness gate will catch if it's tuned too loose.
+Check: how many segments does a 'g' decompose into vs an 'A'?
+
+**H3: Edge table data structure has poor cache behavior**
+A sorted edge table that uses Vec<Vec<Edge>> (bucket per scanline) causes
+many small allocations with poor spatial locality. A flat sorted array with
+binary search for active edges would be more cache-friendly. This is a
+larger refactor — only pursue if H1 and H2 yield less than 2x improvement.
+
+**H4: Anti-aliasing supersampling is naive**
+If the AA pass does N²  sub-pixel samples with no early termination, glyphs
+with large uniform interior regions are doing unnecessary work. Coverage
+accumulation with early-exit for fully-covered spans is a standard
+optimization. Only pursue after H1-H3 are investigated.
+
+---
+
+### perf-log.md Entry Format
+
+`docs/perf-log.md` must be updated for every attempted optimization,
+including failed ones.
+
+```markdown
+## YYYY-MM-DD: <brief description>
+
+**Hypothesis:** <one sentence explaining the expected root cause>
+**Flamegraph hotspot:** <function name and % of samples>
+**Files changed:** <list>
+
+**Baseline:**
+| Benchmark       | Before  |
+|-----------------|---------|
+| Liberation 'A'  | 4.5 µs  |
+| Liberation 'g'  | 15.1 µs |
+| Lato 'g'        | 15.4 µs |
+
+**Result:**
+| Benchmark       | Before  | After   | Delta   |
+|-----------------|---------|---------|---------|
+| Liberation 'A'  | 4.5 µs  | X.X µs  | -XX%    |
+| Liberation 'g'  | 15.1 µs | X.X µs  | -XX%    |
+| Lato 'g'        | 15.4 µs | X.X µs  | -XX%    |
+
+**Correctness:** PASS / FAIL (if FAIL, describe regression and revert)
+**Decision:** Kept / Reverted
+**Notes:** <anything unexpected observed>
+```
+
+---
+
+### Target
+
+The goal is not to match FreeType's rasterizer speed — that is a
+battle-hardened C implementation. A reasonable target given the research
+nature of this crate:
+
+- Liberation 'g': under 5 µs (from 15.1 µs — 3x improvement)
+- Liberation 'A': under 2 µs (from 4.5 µs — 2x improvement)
+- Lato 'g': maintain current ~15 µs (already within 1.1x of FreeType)
+
+Declare success when Liberation 'g' crosses the 5 µs threshold with
+correctness maintained. Do not pursue micro-optimizations beyond that point
+— this is a research crate, not a production renderer.

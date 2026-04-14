@@ -19,6 +19,17 @@ const SUB_ROWS: usize = 8;
 /// contribute up to 256 units of X-coverage per pixel.
 const X_PRECISION: u32 = 256;
 
+/// An edge with precomputed y_min/y_max for fast scanline rejection.
+struct SortedEdge {
+    x0: f64,
+    y0: f64,
+    x1: f64,
+    y1: f64,
+    dir: i32,
+    y_min: f64,
+    y_max: f64,
+}
+
 /// Render edges into a grayscale bitmap using a pre-computed bounding box.
 /// The bbox comes from `compute_cbox` in `raster/mod.rs` which matches
 /// FreeType's `FT_PIX_FLOOR`/`FT_PIX_CEIL` logic.
@@ -38,12 +49,44 @@ pub fn render_with_bbox(
         };
     }
 
+    // Pre-sort edges by y_max descending (highest first), since we scan
+    // from top to bottom. This lets us use a cursor to skip edges whose
+    // y_max is below the current sub-row.
+    let mut sorted_edges: Vec<SortedEdge> = edges
+        .iter()
+        .map(|e| {
+            let (y_min, y_max) = if e.y0 < e.y1 {
+                (e.y0, e.y1)
+            } else {
+                (e.y1, e.y0)
+            };
+            SortedEdge {
+                x0: e.x0,
+                y0: e.y0,
+                x1: e.x1,
+                y1: e.y1,
+                dir: e.dir,
+                y_min,
+                y_max,
+            }
+        })
+        .collect();
+    // Sort by y_max descending — edges with highest y_max come first.
+    // As we scan downward, once an edge's y_max < gy, all subsequent
+    // edges also have y_max < gy and can be skipped.
+    sorted_edges.sort_by(|a, b| b.y_max.partial_cmp(&a.y_max).unwrap());
+
     // Coverage buffer: each entry accumulates X-fractional coverage
     // across all sub-rows. Range: 0 .. SUB_ROWS * X_PRECISION.
     let mut coverage = vec![0u32; width * height];
 
     let origin_x = px_min_x as f64;
     let origin_y_top = px_max_y as f64; // top of bitmap in glyph-space Y
+
+    // Reusable crossings buffer — hoisted out of the sub-row loop to
+    // avoid per-sub-row heap allocation. The Vec grows to its high-water
+    // mark on the first few rows, then .clear() is O(1) afterwards.
+    let mut crossings: Vec<(f64, i32)> = Vec::new();
 
     for py in 0..height {
         for sub in 0..SUB_ROWS {
@@ -53,15 +96,17 @@ pub fn render_with_bbox(
                 - (py as f64)
                 - ((sub as f64) + 0.5) / (SUB_ROWS as f64);
 
-            // Collect edge crossings.
-            let mut crossings: Vec<(f64, i32)> = Vec::new();
-            for e in edges {
-                let (ey_lo, ey_hi) = if e.y0 < e.y1 {
-                    (e.y0, e.y1)
-                } else {
-                    (e.y1, e.y0)
-                };
-                if gy < ey_lo || gy >= ey_hi {
+            // Collect edge crossings. Since edges are sorted by y_max
+            // descending, we can stop as soon as y_max < gy.
+            crossings.clear();
+            for e in &sorted_edges {
+                if e.y_max <= gy {
+                    // All remaining edges have y_max <= this one, so
+                    // none can intersect gy. Early exit.
+                    break;
+                }
+                if gy < e.y_min {
+                    // This edge is entirely above the current sub-row.
                     continue;
                 }
                 let t = (gy - e.y0) / (e.y1 - e.y0);
