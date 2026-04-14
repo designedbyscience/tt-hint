@@ -1,0 +1,24 @@
+[package]
+name = "tt-hint"
+version = "0.1.0"
+edition = "2021"
+description = "TrueType hinting VM + scan-conversion rasterizer, built for FreeType parity."
+license = "MIT OR Apache-2.0"
+publish = false
+
+[features]
+default = []
+# Trace events are gated behind this feature so production use has zero overhead.
+# Test builds should enable this to exercise the JSON serialization path.
+trace = ["dep:serde", "dep:serde_json"]
+
+[dependencies]
+skrifa = "0.42"
+ttf-parser = "0.25"
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+
+[dev-dependencies]
+# Oracle harness shells out to tools/ft-render/ft-render; no FFI required.
+# ttf-parser is used in smoke-test glyph-index resolution and is already a
+# runtime dependency.

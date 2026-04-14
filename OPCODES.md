@@ -1,0 +1,156 @@
+# TrueType Opcode Implementation Status
+
+Status legend:
+- ✅ Complete
+- 🚧 In progress
+- ❌ Not started
+- — not applicable
+
+| Opcode | Name          | Phase | Status        | Conformance | FreeType Parity |
+|--------|---------------|-------|---------------|-------------|-----------------|
+| 0x00   | SVTCA[y]      | 2     | ❌ Not started | —           | —               |
+| 0x01   | SVTCA[x]      | 2     | ❌ Not started | —           | —               |
+| 0x02   | SPVTCA[y]     | 2     | ❌ Not started | —           | —               |
+| 0x03   | SPVTCA[x]     | 2     | ❌ Not started | —           | —               |
+| 0x04   | SFVTCA[y]     | 2     | ❌ Not started | —           | —               |
+| 0x05   | SFVTCA[x]     | 2     | ❌ Not started | —           | —               |
+| 0x06   | SPVTL[par]    | 2     | ❌ Not started | —           | —               |
+| 0x07   | SPVTL[perp]   | 2     | ❌ Not started | —           | —               |
+| 0x08   | SFVTL[par]    | 2     | ❌ Not started | —           | —               |
+| 0x09   | SFVTL[perp]   | 2     | ❌ Not started | —           | —               |
+| 0x0A   | SPVFS         | 2     | ❌ Not started | —           | —               |
+| 0x0B   | SFVFS         | 2     | ❌ Not started | —           | —               |
+| 0x0C   | GPV           | 2     | ❌ Not started | —           | —               |
+| 0x0D   | GFV           | 2     | ❌ Not started | —           | —               |
+| 0x0E   | SFVTPV        | 2     | ❌ Not started | —           | —               |
+| 0x0F   | ISECT         | 3     | ❌ Not started | —           | —               |
+| 0x10   | SRP0          | 2     | ❌ Not started | —           | —               |
+| 0x11   | SRP1          | 2     | ❌ Not started | —           | —               |
+| 0x12   | SRP2          | 2     | ❌ Not started | —           | —               |
+| 0x13   | SZP0          | 2     | ❌ Not started | —           | —               |
+| 0x14   | SZP1          | 2     | ❌ Not started | —           | —               |
+| 0x15   | SZP2          | 2     | ❌ Not started | —           | —               |
+| 0x16   | SZPS          | 2     | ❌ Not started | —           | —               |
+| 0x17   | SLOOP         | 2     | ❌ Not started | —           | —               |
+| 0x18   | RTG           | 2     | ❌ Not started | —           | —               |
+| 0x19   | RTHG          | 2     | ❌ Not started | —           | —               |
+| 0x1A   | SMD           | 2     | ❌ Not started | —           | —               |
+| 0x1B   | ELSE          | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x1C   | JMPR          | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x1D   | SCVTCI        | 2     | ❌ Not started | —           | —               |
+| 0x1E   | SSWCI         | 2     | ❌ Not started | —           | —               |
+| 0x1F   | SSW           | 2     | ❌ Not started | —           | —               |
+| 0x20   | DUP           | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x21   | POP           | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x22   | CLEAR         | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x23   | SWAP          | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x24   | DEPTH         | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x25   | CINDEX        | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x26   | MINDEX        | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x27   | ALIGNPTS      | 3     | ❌ Not started | —           | —               |
+| 0x29   | UTP           | 3     | ❌ Not started | —           | —               |
+| 0x2A   | LOOPCALL      | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x2B   | CALL          | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x2C   | FDEF          | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x2D   | ENDF          | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x2E   | MDAP[0]       | 3     | ❌ Not started | —           | —               |
+| 0x2F   | MDAP[1]       | 3     | ❌ Not started | —           | —               |
+| 0x30   | IUP[y]        | 3     | ❌ Not started | —           | —               |
+| 0x31   | IUP[x]        | 3     | ❌ Not started | —           | —               |
+| 0x32   | SHP[rp2]      | 3     | ❌ Not started | —           | —               |
+| 0x33   | SHP[rp1]      | 3     | ❌ Not started | —           | —               |
+| 0x34   | SHC[rp2]      | 3     | ❌ Not started | —           | —               |
+| 0x35   | SHC[rp1]      | 3     | ❌ Not started | —           | —               |
+| 0x36   | SHZ[rp2]      | 3     | ❌ Not started | —           | —               |
+| 0x37   | SHZ[rp1]      | 3     | ❌ Not started | —           | —               |
+| 0x38   | SHPIX         | 3     | ❌ Not started | —           | —               |
+| 0x39   | IP            | 3     | ❌ Not started | —           | —               |
+| 0x3A   | MSIRP[0]      | 3     | ❌ Not started | —           | —               |
+| 0x3B   | MSIRP[1]      | 3     | ❌ Not started | —           | —               |
+| 0x3C   | ALIGNRP       | 3     | ❌ Not started | —           | —               |
+| 0x3D   | RTDG          | 2     | ❌ Not started | —           | —               |
+| 0x3E   | MIAP[0]       | 3     | ❌ Not started | —           | —               |
+| 0x3F   | MIAP[1]       | 3     | ❌ Not started | —           | —               |
+| 0x40   | NPUSHB        | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x41   | NPUSHW        | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x42   | WS            | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x43   | RS            | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x44   | WCVTP         | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x45   | RCVT          | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x46   | GC[cur]       | 2     | ❌ Not started | —           | —               |
+| 0x47   | GC[orig]      | 2     | ❌ Not started | —           | —               |
+| 0x48   | SCFS          | 3     | ❌ Not started | —           | —               |
+| 0x49   | MD[grid]      | 2     | ❌ Not started | —           | —               |
+| 0x4A   | MD[orig]      | 2     | ❌ Not started | —           | —               |
+| 0x4B   | MPPEM         | 2     | ❌ Not started | —           | —               |
+| 0x4C   | MPS           | 2     | ❌ Not started | —           | —               |
+| 0x4D   | FLIPON        | 2     | ❌ Not started | —           | —               |
+| 0x4E   | FLIPOFF       | 2     | ❌ Not started | —           | —               |
+| 0x4F   | DEBUG         | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x50   | LT            | 2     | ❌ Not started | —           | —               |
+| 0x51   | LTEQ          | 2     | ❌ Not started | —           | —               |
+| 0x52   | GT            | 2     | ❌ Not started | —           | —               |
+| 0x53   | GTEQ          | 2     | ❌ Not started | —           | —               |
+| 0x54   | EQ            | 2     | ❌ Not started | —           | —               |
+| 0x55   | NEQ           | 2     | ❌ Not started | —           | —               |
+| 0x56   | ODD           | 2     | ❌ Not started | —           | —               |
+| 0x57   | EVEN          | 2     | ❌ Not started | —           | —               |
+| 0x58   | IF            | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x59   | EIF           | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x5A   | AND           | 2     | ❌ Not started | —           | —               |
+| 0x5B   | OR            | 2     | ❌ Not started | —           | —               |
+| 0x5C   | NOT           | 2     | ❌ Not started | —           | —               |
+| 0x5D   | DELTAP1       | 3     | ❌ Not started | —           | —               |
+| 0x5E   | SDB           | 2     | ❌ Not started | —           | —               |
+| 0x5F   | SDS           | 2     | ❌ Not started | —           | —               |
+| 0x60   | ADD           | 2     | ❌ Not started | —           | —               |
+| 0x61   | SUB           | 2     | ❌ Not started | —           | —               |
+| 0x62   | DIV           | 2     | ❌ Not started | —           | —               |
+| 0x63   | MUL           | 2     | ❌ Not started | —           | —               |
+| 0x64   | ABS           | 2     | ❌ Not started | —           | —               |
+| 0x65   | NEG           | 2     | ❌ Not started | —           | —               |
+| 0x66   | FLOOR         | 2     | ❌ Not started | —           | —               |
+| 0x67   | CEILING       | 2     | ❌ Not started | —           | —               |
+| 0x68   | ROUND[gray]   | 2     | ❌ Not started | —           | —               |
+| 0x69   | ROUND[black]  | 2     | ❌ Not started | —           | —               |
+| 0x6A   | ROUND[white]  | 2     | ❌ Not started | —           | —               |
+| 0x6B   | ROUND[reserved] | 2   | ❌ Not started | —           | —               |
+| 0x6C   | NROUND[gray]  | 2     | ❌ Not started | —           | —               |
+| 0x6D   | NROUND[black] | 2     | ❌ Not started | —           | —               |
+| 0x6E   | NROUND[white] | 2     | ❌ Not started | —           | —               |
+| 0x6F   | NROUND[reserved] | 2  | ❌ Not started | —           | —               |
+| 0x70   | WCVTF         | 1     | 🚧 Stubbed     | ✅ Pass     | —               |
+| 0x71   | DELTAP2       | 3     | ❌ Not started | —           | —               |
+| 0x72   | DELTAP3       | 3     | ❌ Not started | —           | —               |
+| 0x73   | DELTAC1       | 3     | ❌ Not started | —           | —               |
+| 0x74   | DELTAC2       | 3     | ❌ Not started | —           | —               |
+| 0x75   | DELTAC3       | 3     | ❌ Not started | —           | —               |
+| 0x76   | SROUND        | 2     | ❌ Not started | —           | —               |
+| 0x77   | S45ROUND      | 2     | ❌ Not started | —           | —               |
+| 0x78   | JROT          | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x79   | JROF          | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x7A   | ROFF          | 2     | ❌ Not started | —           | —               |
+| 0x7C   | RUTG          | 2     | ❌ Not started | —           | —               |
+| 0x7D   | RDTG          | 2     | ❌ Not started | —           | —               |
+| 0x7E   | SANGW         | 2     | ❌ Not started | —           | —               |
+| 0x7F   | AA            | 2     | ❌ Not started | —           | —               |
+| 0x80   | FLIPPT        | 3     | ❌ Not started | —           | —               |
+| 0x81   | FLIPRGON      | 3     | ❌ Not started | —           | —               |
+| 0x82   | FLIPRGOFF     | 3     | ❌ Not started | —           | —               |
+| 0x85   | SCANCTRL      | 2     | ❌ Not started | —           | —               |
+| 0x86   | SDPVTL[par]   | 2     | ❌ Not started | —           | —               |
+| 0x87   | SDPVTL[perp]  | 2     | ❌ Not started | —           | —               |
+| 0x88   | GETINFO       | 2     | ❌ Not started | —           | —               |
+| 0x89   | IDEF          | 1     | 🚧 Stubbed     | —           | —               |
+| 0x8A   | ROLL          | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0x8B   | MAX           | 2     | ❌ Not started | —           | —               |
+| 0x8C   | MIN           | 2     | ❌ Not started | —           | —               |
+| 0x8D   | SCANTYPE      | 2     | ❌ Not started | —           | —               |
+| 0x8E   | INSTCTRL      | 2     | ❌ Not started | —           | —               |
+| 0xB0–0xB7 | PUSHB[n]   | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0xB8–0xBF | PUSHW[n]   | 1     | ✅ Complete    | ✅ Pass     | —               |
+| 0xC0–0xDF | MDRP[...]  | 3     | ❌ Not started | —           | —               |
+| 0xE0–0xFF | MIRP[...]  | 3     | ❌ Not started | —           | —               |
+
+Phase column refers to the tt-hint implementation phase (see `CLAUDE.md`
+§ "Implementation Phases") that will land the opcode.
